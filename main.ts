@@ -40,6 +40,38 @@ const TRUTH =
 const MIN_CHARS = 1;
 const MAX_CHARS = 200;
 
+// Count the sentence terminators in a line: a period, an exclamation
+// mark, or a question mark each ends a sentence. The judge's brief
+// asks for exactly one sentence, so a line is a single sentence only
+// when there is exactly one terminator and it sits at the very end.
+// (An abbreviation such as "e.g." would count as extra terminators
+// and fail — that is deliberate: this entry uses no abbreviations,
+// and the check must stay strict rather than guess which periods
+// are "real".)
+function countSentences(truth: string): number {
+  return (truth.match(/[.!?]/g) ?? []).length;
+}
+
+// Reject characters that would not survive the gate or the judge's
+// reading as plain text: control characters (including the NUL byte
+// and the other C0/C1 controls) and non-printable format characters
+// such as the zero-width space, which are invisible in an editor
+// but still counted by the gate. A plain printable ASCII/Unicode
+// line passes; anything sneaking in a hidden byte fails loudly.
+function assertPrintable(truth: string): void {
+  for (const ch of truth) {
+    const code = ch.codePointAt(0) ?? 0;
+    const isControl = code < 0x20 || (code >= 0x7f && code <= 0x9f);
+    const isInvisibleFormat =
+      code === 0x200b || code === 0x200c || code === 0x200d || code === 0xfeff;
+    if (isControl || isInvisibleFormat) {
+      throw new Error(
+        `Truth contains a non-printable character (U+${code.toString(16).padStart(4, "0")}).`,
+      );
+    }
+  }
+}
+
 // Validate the line against every rule the gate and the judge's brief
 // impose, and return its word count for the caller to report.
 // Splitting this out of main() keeps the entry point a short
@@ -70,18 +102,16 @@ function validateTruth(truth: string): number {
   if (truth.includes("\n") || truth.includes("\r")) {
     throw new Error("Truth must be a single line.");
   }
-  // Exactly one sentence: one terminating period, at the end, and no
-  // other sentence-ending punctuation that would split the line into
-  // two thoughts. A comma is fine; a second period is not.
-  const periods = (truth.match(/\./g) ?? []).length;
-  if (periods !== 1 || !truth.endsWith(".")) {
+  // No hidden bytes: control or invisible-format characters would be
+  // counted by the gate while remaining invisible to the judge.
+  assertPrintable(truth);
+  // Exactly one sentence, checked through the shared helper: one
+  // terminator in total, and it must be the final character, so the
+  // line cannot hide a second sentence after the first period.
+  const sentences = countSentences(truth);
+  if (sentences !== 1 || !/[.!?]$/.test(truth)) {
     throw new Error(
-      "Truth must be exactly one sentence: one period, at the end.",
-    );
-  }
-  if (/[!?]/.test(truth)) {
-    throw new Error(
-      "Truth must be exactly one sentence: no '!' or '?' splitting it.",
+      "Truth must be exactly one sentence: one sentence terminator, at the end.",
     );
   }
   return truth.split(/\s+/).filter(Boolean).length;
